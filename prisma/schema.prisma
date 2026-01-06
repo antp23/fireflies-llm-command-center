@@ -1,0 +1,148 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+// Meeting model - stores transcripts and processed meeting data
+model Meeting {
+  id                String            @id @default(uuid())
+  firefliesId       String?           @unique @map("fireflies_id")
+  title             String
+  date              DateTime
+  durationMinutes   Int?              @map("duration_minutes")
+  participants      Json              @default("[]")
+  transcriptRaw     String?           @map("transcript_raw") @db.Text
+  summaryOverview   String?           @map("summary_overview") @db.Text
+  summaryNotes      String?           @map("summary_notes") @db.Text
+  tags              Json              @default("[]")
+  firefliesUrl      String?           @map("fireflies_url")
+  processingStatus  ProcessingStatus  @default(PENDING) @map("processing_status")
+  embedding         Unsupported("vector(1536)")?
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  actionItems       ActionItem[]
+  queries           QuerySource[]
+
+  @@index([date])
+  @@index([processingStatus])
+  @@map("meetings")
+}
+
+// ActionItem model - stores extracted tasks and commitments
+model ActionItem {
+  id              String           @id @default(uuid())
+  meetingId       String           @map("meeting_id")
+  description     String           @db.Text
+  owner           String?
+  dueDate         DateTime?        @map("due_date")
+  status          ActionItemStatus @default(OPEN)
+  context         String?          @db.Text
+  notionPageId    String?          @map("notion_page_id")
+  createdAt       DateTime         @default(now()) @map("created_at")
+
+  meeting         Meeting          @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+  @@index([status])
+  @@index([owner])
+  @@map("action_items")
+}
+
+// Document model - stores uploaded documents and supplementary materials
+model Document {
+  id              String         @id @default(uuid())
+  filename        String
+  fileType        FileType       @map("file_type")
+  documentType    DocumentType   @map("document_type")
+  contentRaw      String         @map("content_raw") @db.Text
+  summary         String?        @db.Text
+  tags            Json           @default("[]")
+  filePath        String         @map("file_path")
+  embedding       Unsupported("vector(1536)")?
+  uploadedAt      DateTime       @default(now()) @map("uploaded_at")
+
+  queries         QuerySource[]
+
+  @@map("documents")
+}
+
+// Tag model - stores categorized entities (partners, projects, topics)
+model Tag {
+  id              String         @id @default(uuid())
+  name            String         @unique
+  tagType         TagType        @map("tag_type")
+  color           String         @default("#3B82F6")
+
+  @@map("tags")
+}
+
+// Query model - stores user queries and responses for analytics
+model Query {
+  id              String         @id @default(uuid())
+  queryText       String         @map("query_text") @db.Text
+  responseText    String         @map("response_text") @db.Text
+  createdAt       DateTime       @default(now()) @map("created_at")
+
+  sources         QuerySource[]
+
+  @@index([createdAt])
+  @@map("queries")
+}
+
+// Junction table for query sources (meetings and documents)
+model QuerySource {
+  id              String         @id @default(uuid())
+  queryId         String         @map("query_id")
+  meetingId       String?        @map("meeting_id")
+  documentId      String?        @map("document_id")
+
+  query           Query          @relation(fields: [queryId], references: [id], onDelete: Cascade)
+  meeting         Meeting?       @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  document        Document?      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([queryId])
+  @@map("query_sources")
+}
+
+// Enums
+enum ProcessingStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ActionItemStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum FileType {
+  DOCX
+  PDF
+}
+
+enum DocumentType {
+  KNOWLEDGE_BASE
+  SUPPLEMENTARY
+  TRANSCRIPT
+}
+
+enum TagType {
+  PARTNER
+  PROJECT
+  TOPIC
+  PERSON
+}
